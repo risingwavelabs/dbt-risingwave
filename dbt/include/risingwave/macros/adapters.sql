@@ -82,7 +82,7 @@
         ~ "backfill edge; invalid entry at position " ~ loop.index ~ "."
       ) }}
     {%- endif -%}
-    {%- do edges.append(edge | trim) -%}
+    {%- do edges.append(render(edge) | trim) -%}
   {%- endfor -%}
 
   with (backfill_order = FIXED({{ edges | join(", ") }}))
