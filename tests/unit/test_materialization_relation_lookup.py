@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from dbt.adapters.risingwave.relation import RisingWaveRelation
+from dbt.clients.jinja import get_rendered
 from dbt_common.clients.jinja import CallableMacroGenerator, MacroReturn
 
 
@@ -168,6 +169,27 @@ def test_backfill_order_rejects_invalid_config(backfill_order):
             "risingwave__render_materialized_view_options",
             {"backfill_order": backfill_order},
         )
+
+
+def test_backfill_order_renders_templated_edges():
+    relations = {"dim": '"dev"."staging"."dim"', "fact": '"dev"."public"."fact"'}
+
+    rendered = render_adapter_macro(
+        "risingwave__render_materialized_view_options",
+        {
+            "backfill_order": [
+                "{{ ref('dim') }} -> {{ ref('fact') }}",
+                "public.other -> {{ ref('fact') }}",
+            ]
+        },
+        extra_context={"ref": relations.get},
+    )
+
+    assert rendered == (
+        "with (backfill_order = FIXED("
+        '"dev"."staging"."dim" -> "dev"."public"."fact", '
+        'public.other -> "dev"."public"."fact"))'
+    )
 
 
 def test_backfill_order_is_rendered_for_normal_and_zero_downtime_mv_creation():
@@ -627,6 +649,9 @@ def render_adapter_macro(name, config, *args, extra_context=None, macro_file=ADA
     def raise_compiler_error(message):
         raise ValueError(message)
 
+    def render(value):
+        return get_rendered(value, context)
+
     macro = SimpleNamespace(name=name, macro_sql=macro_file.read_text())
     context = {
         "config": config,
@@ -634,6 +659,7 @@ def render_adapter_macro(name, config, *args, extra_context=None, macro_file=ADA
             raise_compiler_error=raise_compiler_error,
         ),
         "return": dbt_return,
+        "render": render,
     }
     context.update(extra_context or {})
     return CallableMacroGenerator(macro, context)(*args)

@@ -70,7 +70,7 @@
       or backfill_order | length == 0 -%}
     {{ exceptions.raise_compiler_error(
       "`backfill_order` must be a non-empty list of RisingWave FIXED backfill edges, "
-      ~ "for example [`model_a -> model_b`]."
+      ~ "for example [`schema.dim -> schema.fact`]."
     ) }}
   {%- endif -%}
 
@@ -82,33 +82,9 @@
         ~ "backfill edge; invalid entry at position " ~ loop.index ~ "."
       ) }}
     {%- endif -%}
-
-    {%- set ends = edge.split("->") if edge is string else [] -%}
-    {%- if ends | length != 2 -%}
-      {{ exceptions.raise_compiler_error(
-        "Each `backfill_order` entry must look like `model_a -> model_b`; "
-        ~ "invalid entry at position " ~ loop.index ~ "."
-      ) }}
-    {%- endif -%}
-
-    {%- set relations = [] -%}
-    {%- for end in ends -%}
-      {%- set model_name = end | trim -%}
-      {%- set nodes = graph.nodes.values()
-          | selectattr("resource_type", "equalto", "model")
-          | selectattr("name", "equalto", model_name)
-          | list 
-      -%}
-      {%- if nodes and nodes[0].config.materialized == "view" -%}
-        {{ exceptions.raise_compiler_error(
-          "`backfill_order` entry `" ~ edge ~ "` names `" ~ model_name ~ "`, which is a view.  RisingWave only "
-          ~ "accepts tables, materialized views, and sources.")
-        }}
-      {%- endif -%}
-      {%- do relations.append(ref(model_name)) -%}
-    {%- endfor -%}
-    {%- do edges.append(relations[0] ~ " -> " ~ relations[1]) -%}
+    {%- do edges.append(render(edge) | trim) -%}
   {%- endfor -%}
+
   with (backfill_order = FIXED({{ edges | join(", ") }}))
 {%- endmacro %}
 

@@ -200,8 +200,8 @@ list of fixed dependency edges:
 {{ config(
     materialized='materialized_view',
     backfill_order=[
-        'analytics.user_history -> analytics.user_events',
-        'analytics.account_history -> analytics.user_events'
+        "{{ ref('user_history') }} -> {{ ref('user_events') }}",
+        "{{ ref('account_history') }} -> {{ ref('user_events') }}"
     ]
 ) }}
 
@@ -217,34 +217,42 @@ The adapter renders the list in the materialized-view DDL:
 create materialized view ...
 with (
     backfill_order = FIXED(
-        analytics.user_history -> analytics.user_events,
-        analytics.account_history -> analytics.user_events
+        "dev"."analytics"."user_history" -> "dev"."analytics"."user_events",
+        "dev"."analytics"."account_history" -> "dev"."analytics"."user_events"
     )
 )
 as ...
 ```
 
-Each list item is inserted as one RisingWave `FIXED` edge. The adapter validates
-the config shape, while RisingWave validates relation usage, cycles, and the
-resulting graph. Use schema-qualified relation names when upstream relations are
-outside the session search path. Keep `ref()` or `source()` calls in the model
-query so dbt records the dependency graph.
+Each list item is inserted as one RisingWave `FIXED` edge. Before inserting it,
+the adapter renders any Jinja inside the string, the same way dbt renders hooks:
 
-Do not put `ref()` or `source()` directly inside the `backfill_order` config.
-dbt captures config values during parsing, when those functions do not yet
-produce the final upstream relation names. If all upstream relations share the
-model's target schema, you can build portable quoted edges from `this.schema`:
+- Write `{{ ref('model') }}` inside the quoted string to name an upstream dbt
+  model. It is resolved when the DDL is created, so the edge follows the target
+  schema and any custom schema or alias of that model.
+- Text without Jinja is inserted as written. Use it for relations that dbt does
+  not manage, and schema-qualify the name when the relation is outside the
+  session search path.
+
+The adapter validates the config shape, while RisingWave validates relation
+usage, cycles, and the resulting graph. Keep `ref()` or `source()` calls in the
+model query so dbt records the dependency graph. A model named with `ref()` in
+an edge must also be referenced in the query.
+
+Do not call `ref()` or `source()` directly in the `backfill_order` config,
+outside a quoted string. dbt captures config values during parsing, when those
+functions do not yet produce the final upstream relation names:
 
 ```sql
-{% set edge_schema = adapter.quote(this.schema) %}
+-- Wrong: evaluated during parsing
+backfill_order=[ref('user_history') ~ ' -> ' ~ ref('user_events')]
 
-{{ config(
-    materialized='materialized_view',
-    backfill_order=[
-        edge_schema ~ '."user_history" -> ' ~ edge_schema ~ '."user_events"'
-    ]
-) }}
+-- Right: stored as text and rendered when the DDL is created
+backfill_order=["{{ ref('user_history') }} -> {{ ref('user_events') }}"]
 ```
+
+Set templated edges in the model's `config()` block. dbt renders config values
+from YAML files during parsing, where `ref()` is not available.
 
 Current constraints:
 
