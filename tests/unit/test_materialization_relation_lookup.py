@@ -161,6 +161,7 @@ def test_unset_backfill_order_does_not_render_materialized_view_options():
         {"dim": "fact"},
         ["public.dim -> public.fact", 42],
         ["public.dim -> public.fact", "  "],
+        ["{{ '' }}"],
     ],
 )
 def test_backfill_order_rejects_invalid_config(backfill_order):

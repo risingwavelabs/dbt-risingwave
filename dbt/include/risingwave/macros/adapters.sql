@@ -76,13 +76,14 @@
 
   {%- set edges = [] -%}
   {%- for edge in backfill_order -%}
-    {%- if edge is not string or edge | trim == "" -%}
+    {%- set rendered_edge = render(edge) | trim if edge is string else "" -%}
+    {%- if rendered_edge == "" -%}
       {{ exceptions.raise_compiler_error(
         "Each `backfill_order` entry must be a non-empty string containing a RisingWave "
         ~ "backfill edge; invalid entry at position " ~ loop.index ~ "."
       ) }}
     {%- endif -%}
-    {%- do edges.append(render(edge) | trim) -%}
+    {%- do edges.append(rendered_edge) -%}
   {%- endfor -%}
 
   with (backfill_order = FIXED({{ edges | join(", ") }}))
