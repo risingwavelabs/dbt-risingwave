@@ -1110,7 +1110,7 @@
   {%- if object_types is none -%}
     {%- set object_types = ['materialized view', 'view'] -%}
   {%- endif -%}
-  
+
   {# Build the type filter #}
   {%- set type_conditions = [] -%}
   {%- for obj_type in object_types -%}
@@ -1119,12 +1119,12 @@
   {%- set type_filter = "AND relation_type IN (" ~ type_conditions | join(', ') ~ ")" -%}
 
   {% call statement('list_temp_objects', fetch_result=True) -%}
-    SELECT 
+    SELECT
       rw_schemas.name as schema_name,
       rw_relations.name as object_name,
       rw_relations.id as object_id,
       relation_type as object_type
-    FROM rw_relations 
+    FROM rw_relations
     JOIN rw_schemas ON schema_id = rw_schemas.id
     WHERE rw_schemas.name NOT IN ('rw_catalog', 'information_schema', 'pg_catalog')
       {{ type_filter }}
@@ -1238,19 +1238,19 @@
   {%- else -%}
     {{ print("Schema: All schemas") }}
   {%- endif -%}
-  
+
   {%- if object_types -%}
     {{ print("Object Types: " ~ (object_types | join(', '))) }}
   {%- else -%}
     {{ print("Object Types: All supported types (materialized views, views)") }}
   {%- endif -%}
   {{ print("") }}
-  
+
   {%- set temp_objects = risingwave__list_temp_objects(schema_name, object_types) -%}
-  
+
   {% if temp_objects %}
     {{ print("Found " ~ temp_objects | length ~ " temporary objects:") }}
-    
+
     {# Group by object type for better readability #}
     {%- set objects_by_type = {} -%}
     {% for temp_obj in temp_objects %}
@@ -1260,7 +1260,7 @@
       {%- endif -%}
       {%- do objects_by_type[obj_type].append(temp_obj) -%}
     {% endfor %}
-    
+
     {% for obj_type, objects in objects_by_type.items() %}
       {{ print("") }}
       {{ print(obj_type | title ~ "s (" ~ objects | length ~ "):") }}
@@ -1281,7 +1281,7 @@
   {%- else -%}
     {{ print("Schema: All schemas") }}
   {%- endif -%}
-  
+
   {%- if object_types -%}
     {{ print("Object Types: " ~ (object_types | join(', '))) }}
   {%- else -%}
@@ -1289,9 +1289,9 @@
   {%- endif -%}
   {{ print("Mode: " ~ ("DRY RUN" if dry else "EXECUTE")) }}
   {{ print("") }}
-  
+
   {{ risingwave__cleanup_temp_objects(schema_name=schema_name, object_types=object_types, dry_run=dry) }}
-  
+
   {% if dry %}
     {{ print("") }}
     {{ print("To actually clean up these temporary objects, run:") }}

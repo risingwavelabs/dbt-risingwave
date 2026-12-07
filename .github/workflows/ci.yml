@@ -6,6 +6,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  check-whitespace:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+    - name: Set up Python 3.10
+      uses: actions/setup-python@v3
+      with:
+        python-version: '3.10'
+    - name: Install pre-commit
+      run: python3 -m pip install pre-commit
+    - name: Check trailing whitespace
+      run: pre-commit run trailing-whitespace --all-files --show-diff-on-failure
+    - name: Check end of files
+      run: pre-commit run end-of-file-fixer --all-files --show-diff-on-failure
+
   unit-tests:
     runs-on: ubuntu-latest
     strategy:

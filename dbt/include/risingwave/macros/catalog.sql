@@ -61,5 +61,3 @@
   {%- endfor -%}
   {{ return(risingwave__get_catalog_relations(information_schema, relations)) }}
 {%- endmacro %}
-
-

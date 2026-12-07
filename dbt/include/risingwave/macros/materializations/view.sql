@@ -47,7 +47,7 @@
     {% if zero_downtime_mode %}
       {# Use zero downtime rebuild - both model config and user flag are enabled #}
       {{- log("Using zero downtime rebuild with SWAP for view update.") -}}
-      
+
       {{ risingwave__check_zero_downtime_relation(old_relation, target_relation) }}
 
       {%- set temp_suffix = modules.datetime.datetime.now(modules.pytz.timezone('UTC')).isoformat().replace('-', '').replace(':', '').replace('.', '_') -%}
@@ -81,7 +81,7 @@
     {% else %}
       {# Zero downtime disabled - either model config or user flag is missing #}
       {{- log("Zero downtime disabled for view (model config: " ~ model_has_zero_downtime ~ ", user flag: " ~ user_requested_zero_downtime ~ "). Using traditional handling.") -}}
-      
+
       {{ risingwave__handle_on_configuration_change(old_relation, target_relation) }}
     {% endif %}
   {% endif %}
