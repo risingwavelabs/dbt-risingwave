@@ -7,6 +7,7 @@ This directory contains the adapter-specific documentation that used to be mixed
 - [configuration.md](configuration.md): profile settings, model configuration, sink options, and subscriptions
 - [functions.md](functions.md): first-version RisingWave function support and its limits
 - [zero-downtime-rebuilds.md](zero-downtime-rebuilds.md): zero-downtime rebuild flow for views and materialized views, plus supported sink cut-overs
+- [releasing.md](releasing.md): how maintainers publish a new version to PyPI
 
 ## Start Here
 
