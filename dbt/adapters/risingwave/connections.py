@@ -1,5 +1,7 @@
+import random
+import threading
 from dataclasses import dataclass
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple, cast
 
 import psycopg2
 from dbt.adapters.contracts.connection import Connection
@@ -9,6 +11,7 @@ from dbt.adapters.postgres.connections import (
     PostgresCredentials,
 )
 from dbt.adapters.postgres.record import PostgresRecordReplayHandle
+from dbt_common.exceptions import DbtDatabaseError
 from dbt_common.record import RecorderMode, get_record_mode_from_env
 
 logger = AdapterLogger("RisingWave")
@@ -32,6 +35,12 @@ RISINGWAVE_PROFILE_SESSION_SETTINGS = (
 )
 
 SESSION_PROCESS_ID_ATTR = "_risingwave_session_process_id"
+CANCELLED_ATTR = "_risingwave_cancelled"
+
+RETRY_BASE_DELAY_SECONDS = 30.0
+
+# Only retry on internal errors
+RETRYABLE_SQLSTATE = "XX000"
 
 
 class _ProcessListEntry(NamedTuple):
@@ -95,6 +104,7 @@ class RisingWaveCredentials(PostgresCredentials):
     streaming_parallelism_for_sink: Optional[Any] = None
     streaming_parallelism_for_index: Optional[Any] = None
     enable_index_selection: Optional[bool] = None
+    statement_retries: int = 5
 
     @property
     def type(self):
@@ -117,7 +127,33 @@ class RisingWaveCredentials(PostgresCredentials):
             "connect_timeout",
             "autocommit",
             "retries",
+            "statement_retries",
         )
+
+
+def _cancelled_event(connection: Connection) -> threading.Event:
+    event = getattr(connection, CANCELLED_ATTR, None)
+
+    if event is None:
+        event = threading.Event()
+        setattr(connection, CANCELLED_ATTR, event)
+
+    return event
+
+
+def _is_retryable(error: DbtDatabaseError) -> bool:
+    return getattr(error.__cause__, "pgcode", None) == RETRYABLE_SQLSTATE
+
+
+def _statement_retry_delay(retry: int) -> float:
+    backoff = RETRY_BASE_DELAY_SECONDS * 2 ** (retry - 1)
+    jitter = random.uniform(0, backoff / 10)
+
+    return backoff + jitter
+
+
+def _wait_before_retry(cancelled: threading.Event, delay: float) -> bool:
+    return cancelled.wait(delay)
 
 
 class RisingWaveConnectionManager(PostgresConnectionManager):
@@ -316,6 +352,8 @@ class RisingWaveConnectionManager(PostgresConnectionManager):
             return None
 
     def cancel(self, connection: Connection):
+        _cancelled_event(connection).set()
+
         connection_name = connection.name
         process_id = self._session_process_id_for_cancel(connection)
         if process_id is None:
@@ -332,6 +370,29 @@ class RisingWaveConnectionManager(PostgresConnectionManager):
             logger.warning(
                 f"Failed to cancel RisingWave query for '{connection_name}' ({process_id}): {exc}"
             )
+
+    def add_query(self, sql: str, *args, **kwargs) -> Tuple[Connection, Any]:
+        connection = self.get_thread_connection()
+        max_retries = cast(RisingWaveCredentials, connection.credentials).statement_retries
+        cancelled = _cancelled_event(connection)
+        retry = 0
+
+        while True:
+            try:
+                return super().add_query(sql, *args, **kwargs)
+            except DbtDatabaseError as error:
+                if retry >= max_retries or not _is_retryable(error):
+                    raise
+
+                retry += 1
+                delay = _statement_retry_delay(retry)
+                logger.warning(
+                    f"Statement on '{connection.name}' failed; retry {retry} of {max_retries} "
+                    f"in {delay:.0f}s. Error: {error}"
+                )
+
+                if _wait_before_retry(cancelled, delay):
+                    raise
 
     # Disable transactions.
     def add_begin_query(self, *args, **kwargs):

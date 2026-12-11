@@ -4,6 +4,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+import pytest
+from adapter_utils import connection_manager, instant_waits
+from mock_postgres import MockServer, fail, ok
 
 CONNECTIONS = (
     Path(__file__).resolve().parents[2]
@@ -232,6 +235,56 @@ def test_cancel_does_not_raise_when_kill_fails():
     manager.cancel(make_connection(79, remembered_session=(79, "2:79")))
 
     assert manager.add_query.call_args_list == [call("KILL %s", bindings=("2:79",))]
+
+
+CREATE_MV = "CREATE MATERIALIZED VIEW mv AS SELECT 1"
+PROVISION_ERROR = "serverless backfill controller returned error"
+
+
+def test_add_query_retries_until_success():
+    connections = load_local_connections_module()
+    server = MockServer()
+    transient = fail("XX000", PROVISION_ERROR)
+    server.on(CREATE_MV, transient, transient, ok())
+    manager, _ = connection_manager(connections, server)
+
+    with instant_waits(connections):
+        manager.add_query(CREATE_MV, auto_begin=False)
+
+    assert server.executed == [CREATE_MV] * 3
+
+
+def test_add_query_raises_non_retryable_errors():
+    connections = load_local_connections_module()
+    server = MockServer()
+    server.on(CREATE_MV, fail("42710", 'relation "mv" already exists'))
+    manager, _ = connection_manager(connections, server)
+
+    with (
+        instant_waits(connections),
+        pytest.raises(connections.DbtDatabaseError) as error,
+    ):
+        manager.add_query(CREATE_MV, auto_begin=False)
+
+    assert error.value.__cause__.pgcode == "42710"
+    assert server.executed == [CREATE_MV]
+
+
+def test_add_query_raises_after_exhausting_retries():
+    connections = load_local_connections_module()
+    server = MockServer()
+    transient = fail("XX000", PROVISION_ERROR)
+    server.on(CREATE_MV, transient, transient, transient)
+    manager, _ = connection_manager(connections, server, statement_retries=2)
+
+    with (
+        instant_waits(connections),
+        pytest.raises(connections.DbtDatabaseError) as error,
+    ):
+        manager.add_query(CREATE_MV, auto_begin=False)
+
+    assert PROVISION_ERROR in str(error.value)
+    assert server.executed == [CREATE_MV] * 3
 
 
 def load_local_connections_module():
