@@ -95,6 +95,7 @@ class RisingWaveCredentials(PostgresCredentials):
     streaming_parallelism_for_sink: Optional[Any] = None
     streaming_parallelism_for_index: Optional[Any] = None
     enable_index_selection: Optional[bool] = None
+    statement_retries: int = 5
 
     @property
     def type(self):
@@ -117,6 +118,7 @@ class RisingWaveCredentials(PostgresCredentials):
             "connect_timeout",
             "autocommit",
             "retries",
+            "statement_retries",
         )
 
 
