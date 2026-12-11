@@ -9,6 +9,7 @@ from dbt.adapters.postgres.connections import (
     PostgresCredentials,
 )
 from dbt.adapters.postgres.record import PostgresRecordReplayHandle
+from dbt_common.exceptions import DbtDatabaseError
 from dbt_common.record import RecorderMode, get_record_mode_from_env
 
 logger = AdapterLogger("RisingWave")
@@ -32,6 +33,9 @@ RISINGWAVE_PROFILE_SESSION_SETTINGS = (
 )
 
 SESSION_PROCESS_ID_ATTR = "_risingwave_session_process_id"
+
+# Only retry on internal errors
+RETRYABLE_SQLSTATE = "XX000"
 
 
 class _ProcessListEntry(NamedTuple):
@@ -120,6 +124,10 @@ class RisingWaveCredentials(PostgresCredentials):
             "retries",
             "statement_retries",
         )
+
+
+def _is_retryable(error: DbtDatabaseError) -> bool:
+    return getattr(error.__cause__, "pgcode", None) == RETRYABLE_SQLSTATE
 
 
 class RisingWaveConnectionManager(PostgresConnectionManager):
