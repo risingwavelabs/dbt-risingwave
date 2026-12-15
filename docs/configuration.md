@@ -62,6 +62,9 @@ Supported adapter-specific profile keys:
 | `streaming_parallelism_for_sink` | Sets `SET streaming_parallelism_for_sink = ...` for the session. |
 | `streaming_parallelism_for_index` | Sets `SET streaming_parallelism_for_index = ...` for the session. |
 | `enable_index_selection` | Sets `SET enable_index_selection = true/false` for the session. |
+| `statement_retries` | Maximum number of retries after a transient error. Defaults to `0` (disabled). |
+
+Set `statement_retries` to a positive integer only if your SQL is safe to repeat. A retry reruns the model's entire SQL, including any `sql_header`. RisingWave runs statements one at a time without a transaction, so statements that already succeeded run again.
 
 `background_ddl` is supported as a model config rather than a profile key because the adapter must issue an object-specific `WAIT` after background DDL submissions to preserve dbt's dependency semantics.
 
