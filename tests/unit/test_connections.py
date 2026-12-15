@@ -246,7 +246,7 @@ def test_add_query_retries_until_success():
     server = MockServer()
     transient = fail("XX000", PROVISION_ERROR)
     server.on(CREATE_MV, transient, transient, ok())
-    manager, _ = connection_manager(connections, server)
+    manager, _ = connection_manager(connections, server, statement_retries=2)
 
     with instant_waits(connections):
         manager.add_query(CREATE_MV, auto_begin=False)
@@ -258,7 +258,7 @@ def test_add_query_raises_non_retryable_errors():
     connections = load_local_connections_module()
     server = MockServer()
     server.on(CREATE_MV, fail("42710", 'relation "mv" already exists'))
-    manager, _ = connection_manager(connections, server)
+    manager, _ = connection_manager(connections, server, statement_retries=2)
 
     with (
         instant_waits(connections),
