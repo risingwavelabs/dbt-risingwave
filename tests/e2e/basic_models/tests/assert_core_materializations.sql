@@ -144,3 +144,33 @@ union all
 
 select 'ordered_events_ref_mv has unexpected row count' as failure
 where (select count(*) from {{ ref('ordered_events_ref_mv') }}) != 2
+
+union all
+
+select 'rate_limited_events_mv must have its backfill rate limit' as failure
+where not exists (
+    select 1
+    from rw_rate_limit
+    join rw_relations on rw_relations.id = rw_rate_limit.table_id
+    join rw_schemas on rw_relations.schema_id = rw_schemas.id
+    where rw_schemas.name = '{{ target.schema }}'
+      and rw_relations.name = 'rate_limited_events_mv'
+      and rw_rate_limit.rate_limit = 1000000
+)
+
+union all
+
+select 'rate_limited_events_mv index must not inherit the backfill rate limit' as failure
+where exists (
+    select 1
+    from rw_rate_limit
+    join rw_relations on rw_relations.id = rw_rate_limit.table_id
+    join rw_schemas on rw_relations.schema_id = rw_schemas.id
+    where rw_schemas.name = '{{ target.schema }}'
+      and rw_relations.name = '__dbt_index_rate_limited_events_mv_id'
+)
+
+union all
+
+select 'rate_limited_events_mv has unexpected row count' as failure
+where (select count(*) from {{ ref('rate_limited_events_mv') }}) != 2

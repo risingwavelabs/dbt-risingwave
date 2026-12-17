@@ -146,7 +146,7 @@ Supported model configs:
 | `streaming_parallelism_for_table` | Sets table-specific streaming parallelism. |
 | `streaming_parallelism_for_sink` | Sets sink-specific streaming parallelism. |
 | `streaming_parallelism_for_index` | Sets index-specific streaming parallelism. |
-| `backfill_rate_limit` | Sets the backfill rate limit for MV/source/sink backfilling. |
+| `backfill_rate_limit` | Sets the backfill rate limit for MV/source/sink backfilling. Also applies to the backfills of the indexes the model creates; to limit only the materialized view, see [Materialized View Options](#materialized-view-options). |
 | `source_rate_limit` | Sets the source rate limit. |
 | `sink_rate_limit` | Sets the sink rate limit. |
 | `enable_serverless_backfill` | Enables or disables serverless backfill for streaming queries. |
@@ -276,6 +276,53 @@ Current constraints:
 See RisingWave's
 [`CREATE MATERIALIZED VIEW` documentation](https://docs.risingwave.com/sql/commands/sql-create-mv#backfill-behavior-and-controls)
 for edge semantics and progress-inspection commands.
+
+### Materialized View Options
+
+Use `materialized_view_options` to add options to the `WITH (...)` clause of
+the materialized view's `CREATE MATERIALIZED VIEW` statement. The options apply
+to that statement only, unlike native session model configs, which the adapter
+emits as `SET` statements before the materialized view and before each index
+the model creates.
+
+For example, to limit the materialized view's backfill but not the backfills of
+its indexes:
+
+```sql
+{{ config(
+    materialized='materialized_view',
+    materialized_view_options={'backfill_rate_limit': 1000},
+    indexes=[{'columns': ['user_id']}]
+) }}
+
+select ...
+```
+
+Generated SQL:
+
+```sql
+create materialized view if not exists ...
+with (backfill_rate_limit = 1000)
+as ...
+;
+
+create index if not exists ... on ... (user_id);
+```
+
+With `backfill_rate_limit=1000` as a native session model config instead, the
+index backfills would be limited too.
+
+- The value must be a dictionary. Keys are RisingWave option names. Numbers and
+  booleans are rendered as written; strings are rendered as quoted literals.
+- The adapter does not check option names. RisingWave rejects options it does
+  not support for `CREATE MATERIALIZED VIEW`.
+- Use the `backfill_order` config for backfill order. When both are set, the
+  adapter renders them in one `WITH (...)` clause.
+- Like `backfill_order`, the options take effect only when dbt issues
+  `CREATE MATERIALIZED VIEW`, such as on the first run, `--full-refresh`, or a
+  zero-downtime rebuild. Changing the config alone does not alter an existing
+  materialized view; use `ALTER MATERIALIZED VIEW ... SET BACKFILL_RATE_LIMIT = ...`
+  for a running backfill.
 
 ### Background DDL
 
@@ -638,6 +685,7 @@ Examples include:
 - dbt model config keys that this adapter does not render, such as `retention_seconds` as model config
 - subscription-only configs such as `retention` or `subscription_options` on non-`subscription` materializations
 - `zero_downtime` on materializations other than `materialized_view`, `view`, and `sink`
+- `backfill_order` or `materialized_view_options` on materializations other than materialized views
 - PostgreSQL index options `unique` and `type`, which RisingWave ignores
 
 Warnings are enabled by default. Projects can make them fail compilation or disable them:
