@@ -123,6 +123,11 @@ def test_adapter_validation_rules_are_documented_in_macro():
     assert "RW001" in validation_macros
     assert "RW009" in validation_macros
     assert "RW010" in validation_macros
+    assert (
+        "`materialized_view_options` is only used by materialized-view materializations"
+        in validation_macros
+    )
+    assert "RW011" in validation_macros
 
 
 def test_backfill_order_renders_fixed_materialized_view_option():
@@ -191,6 +196,92 @@ def test_backfill_order_renders_templated_edges():
         '"dev"."staging"."dim" -> "dev"."public"."fact", '
         'public.other -> "dev"."public"."fact"))'
     )
+
+
+def test_materialized_view_options_render_with_clause():
+    rendered = render_adapter_macro(
+        "risingwave__render_materialized_view_options",
+        {
+            "materialized_view_options": {
+                "backfill_rate_limit": 1000,
+                "cloud.serverless_backfill_enabled": True,
+                "resource_group": "rg's",
+            }
+        },
+    )
+
+    assert rendered == (
+        "with (backfill_rate_limit = 1000, "
+        "cloud.serverless_backfill_enabled = true, "
+        "resource_group = 'rg''s')"
+    )
+
+
+def test_materialized_view_options_share_with_clause_with_backfill_order():
+    rendered = render_adapter_macro(
+        "risingwave__render_materialized_view_options",
+        {
+            "backfill_order": ["public.dim -> public.fact"],
+            "materialized_view_options": {"backfill_rate_limit": 0},
+        },
+    )
+
+    assert rendered == (
+        "with (backfill_order = FIXED(public.dim -> public.fact), backfill_rate_limit = 0)"
+    )
+
+
+@pytest.mark.parametrize("materialized_view_options", [None, {}])
+def test_unset_or_empty_materialized_view_options_render_nothing(materialized_view_options):
+    assert (
+        render_adapter_macro(
+            "risingwave__render_materialized_view_options",
+            {"materialized_view_options": materialized_view_options},
+        )
+        == ""
+    )
+
+
+@pytest.mark.parametrize(
+    "materialized_view_options",
+    [
+        "backfill_rate_limit = 1000",
+        ["backfill_rate_limit", 1000],
+        {"backfill_rate_limit = 1) as select 1; --": 1000},
+        {"": 1000},
+        {1: 1000},
+        {"backfill_rate_limit": None},
+        {"backfill_rate_limit": [1000]},
+        {"backfill_rate_limit": {"value": 1000}},
+        {"backfill_order": "FIXED(public.dim -> public.fact)"},
+        {"BACKFILL_ORDER": "FIXED(public.dim -> public.fact)"},
+    ],
+)
+def test_materialized_view_options_reject_invalid_config(materialized_view_options):
+    with pytest.raises(ValueError, match="materialized_view_options"):
+        render_adapter_macro(
+            "risingwave__render_materialized_view_options",
+            {"materialized_view_options": materialized_view_options},
+        )
+
+
+def test_materialized_view_options_do_not_reach_index_ddl():
+    rendered = render_adapter_macro(
+        "risingwave__get_create_index_sql",
+        {"materialized_view_options": {"backfill_rate_limit": 1000}},
+        RisingWaveRelation.create(database="dev", schema="public", identifier="events_mv"),
+        {"columns": ["user_id"]},
+        extra_context={
+            "adapter": SimpleNamespace(
+                parse_index=lambda index: SimpleNamespace(columns=index["columns"])
+            ),
+            "risingwave__render_sql_header": lambda: "",
+            "risingwave__get_index_name": lambda name, columns: "idx",
+        },
+    )
+
+    assert "create index if not exists" in rendered
+    assert "backfill_rate_limit" not in rendered
 
 
 def test_backfill_order_is_rendered_for_normal_and_zero_downtime_mv_creation():
@@ -661,6 +752,7 @@ def render_adapter_macro(name, config, *args, extra_context=None, macro_file=ADA
         ),
         "return": dbt_return,
         "render": render,
+        "modules": SimpleNamespace(re=re),
     }
     context.update(extra_context or {})
     return CallableMacroGenerator(macro, context)(*args)

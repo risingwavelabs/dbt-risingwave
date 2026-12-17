@@ -70,6 +70,14 @@ dependency graph.
 See [docs/configuration.md](docs/configuration.md#backfill-order) for examples,
 requirements, and RisingWave limitations.
 
+### Materialized View Options
+
+Materialized-view models can use `materialized_view_options` to add options such
+as `backfill_rate_limit` to the `WITH (...)` clause of `CREATE MATERIALIZED VIEW`.
+Unlike the native session configs, these options don't reach the model's indexes.
+
+See [docs/configuration.md](docs/configuration.md#materialized-view-options) for examples.
+
 ### Background DDL
 
 `background_ddl=true` lets supported materializations submit background DDL while still preserving dbt semantics by issuing an object-specific RisingWave `WAIT` before dbt continues.

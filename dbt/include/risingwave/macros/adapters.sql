@@ -59,34 +59,72 @@
 {%- endmacro %}
 
 {% macro risingwave__render_materialized_view_options() -%}
+  {%- set options = [] -%}
+
   {%- set backfill_order = config.get("backfill_order", none) -%}
-  {%- if backfill_order is none -%}
+  {%- if backfill_order is not none -%}
+    {%- if backfill_order is string
+        or backfill_order is mapping
+        or backfill_order is not sequence
+        or backfill_order | length == 0 -%}
+      {{ exceptions.raise_compiler_error(
+        "`backfill_order` must be a non-empty list of RisingWave FIXED backfill edges, "
+        ~ "for example [`schema.dim -> schema.fact`]."
+      ) }}
+    {%- endif -%}
+
+    {%- set edges = [] -%}
+    {%- for edge in backfill_order -%}
+      {%- set rendered_edge = render(edge) | trim if edge is string else "" -%}
+      {%- if rendered_edge == "" -%}
+        {{ exceptions.raise_compiler_error(
+          "Each `backfill_order` entry must be a non-empty string containing a RisingWave "
+          ~ "backfill edge; invalid entry at position " ~ loop.index ~ "."
+        ) }}
+      {%- endif -%}
+      {%- do edges.append(rendered_edge) -%}
+    {%- endfor -%}
+    {%- do options.append("backfill_order = FIXED(" ~ edges | join(", ") ~ ")") -%}
+  {%- endif -%}
+
+  {%- set materialized_view_options = config.get("materialized_view_options", none) -%}
+  {%- if materialized_view_options is not none -%}
+    {%- if materialized_view_options is not mapping -%}
+      {{ exceptions.raise_compiler_error(
+        "`materialized_view_options` must be a dictionary of RisingWave CREATE MATERIALIZED VIEW "
+        ~ "WITH options, for example {'backfill_rate_limit': 1000}."
+      ) }}
+    {%- endif -%}
+    {%- for key, value in materialized_view_options.items() -%}
+      {%- if key is not string or not modules.re.fullmatch("[A-Za-z_][A-Za-z0-9_.]*", key) -%}
+        {{ exceptions.raise_compiler_error(
+          "`materialized_view_options` keys must be RisingWave option names; invalid key: `" ~ key ~ "`."
+        ) }}
+      {%- endif -%}
+      {%- if key | lower == "backfill_order" -%}
+        {{ exceptions.raise_compiler_error(
+          "Set `backfill_order` with the `backfill_order` model config, not in `materialized_view_options`."
+        ) }}
+      {%- endif -%}
+      {%- if value is boolean -%}
+        {%- do options.append(key ~ " = " ~ (value | lower)) -%}
+      {%- elif value is number -%}
+        {%- do options.append(key ~ " = " ~ value) -%}
+      {%- elif value is string -%}
+        {%- do options.append(key ~ " = '" ~ value | replace("'", "''") ~ "'") -%}
+      {%- else -%}
+        {{ exceptions.raise_compiler_error(
+          "`materialized_view_options` value for `" ~ key ~ "` must be a string, number or boolean."
+        ) }}
+      {%- endif -%}
+    {%- endfor -%}
+  {%- endif -%}
+
+  {%- if options | length == 0 -%}
     {{- return("") -}}
   {%- endif -%}
 
-  {%- if backfill_order is string
-      or backfill_order is mapping
-      or backfill_order is not sequence
-      or backfill_order | length == 0 -%}
-    {{ exceptions.raise_compiler_error(
-      "`backfill_order` must be a non-empty list of RisingWave FIXED backfill edges, "
-      ~ "for example [`schema.dim -> schema.fact`]."
-    ) }}
-  {%- endif -%}
-
-  {%- set edges = [] -%}
-  {%- for edge in backfill_order -%}
-    {%- set rendered_edge = render(edge) | trim if edge is string else "" -%}
-    {%- if rendered_edge == "" -%}
-      {{ exceptions.raise_compiler_error(
-        "Each `backfill_order` entry must be a non-empty string containing a RisingWave "
-        ~ "backfill edge; invalid entry at position " ~ loop.index ~ "."
-      ) }}
-    {%- endif -%}
-    {%- do edges.append(rendered_edge) -%}
-  {%- endfor -%}
-
-  with (backfill_order = FIXED({{ edges | join(", ") }}))
+  with ({{ options | join(", ") }})
 {%- endmacro %}
 
 {% macro risingwave__list_relations_without_caching(schema_relation) %}

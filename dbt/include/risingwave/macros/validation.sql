@@ -134,5 +134,13 @@
     ) }}
   {%- endif -%}
 
+  {%- if materialization not in ['materialized_view', 'materializedview'] and config.get('materialized_view_options', none) is not none -%}
+    {{ risingwave__validation_report(
+      'RW011',
+      "`materialized_view_options` is only used by materialized-view materializations. It is ignored by `"
+      ~ materialization ~ "`."
+    ) }}
+  {%- endif -%}
+
   {{ risingwave__validate_ignored_index_options(materialization) }}
 {%- endmacro %}
